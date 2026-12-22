@@ -1,0 +1,80 @@
+name: homelab
+
+x-defaults: &defaults
+  restart: unless-stopped
+  logging:
+    driver: local
+
+services:
+  homeassistant:
+    <<: *defaults
+    image: ghcr.io/home-assistant/home-assistant:${HA_TAG:-2026.12}
+    env_file: homeassistant/.env
+    ports:
+      - "127.0.0.1:8123:8123"
+    volumes:
+      - ha_config:/config
+    networks: [automation]
+
+  gitea:
+    <<: *defaults
+    image: docker.gitea.com/gitea:${GITEA_TAG:-28.5.0}
+    env_file: gitea/.env
+    ports:
+      - "127.0.0.1:3000:3000"
+      - "127.0.0.1:2222:22"
+    volumes:
+      - git_data:/data
+    networks: [git]
+
+  postgres:
+    <<: *defaults
+    image: postgres:17
+    env_file: postgres/.env
+    ports:
+      - "127.0.0.1:5432:5432"
+    volumes:
+      - pg_data:/var/lib/postgresql/data
+    networks: [lab]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U $$POSTGRES_USER -d $$POSTGRES_DB"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 20s
+
+  jupyterlab:
+    <<: *defaults
+    image: quay.io/jupyter/datascience-notebook:${JUPYTER_TAG:-latest}
+    env_file: jupyterlab/.env
+    ports:
+      - "127.0.0.1:8888:8888"
+    volumes:
+      - notebooks:/home/jovyan
+    networks: [lab]
+
+  pihole:
+    <<: *defaults
+    profiles: [dns]
+    image: pihole/pihole:${PIHOLE_TAG:-2026.12.0}
+    env_file: pihole/.env
+    ports:
+      - "127.0.0.1:8080:80"
+      - "${DNS_BIND_IP:-127.0.0.1}:${DNS_PORT:-5354}:53/tcp"
+      - "${DNS_BIND_IP:-127.0.0.1}:${DNS_PORT:-5354}:53/udp"
+    volumes:
+      - dns_config:/etc/pihole
+    networks: [dns]
+
+networks:
+  automation:
+  git:
+  lab:
+  dns:
+
+volumes:
+  ha_config:
+  git_data:
+  pg_data:
+  notebooks:
+  dns_config:
