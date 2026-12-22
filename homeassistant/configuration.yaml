@@ -1,0 +1,8 @@
+default_config:
+
+automation: !include automations.yaml
+script: !include scripts.yaml
+scene: !include scenes.yaml
+
+recorder:
+  db_url: !env_var HA_DB_URL

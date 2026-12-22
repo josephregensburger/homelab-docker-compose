@@ -2,12 +2,24 @@
 set -eu
 cd "$(dirname "$0")"
 umask 077
-for template in .env.example */.env.example; do
-    target=${template%.example}
-    if [ ! -e "$target" ]; then
-        secret=$(openssl rand -hex 32)
-        (set -C; sed "s/=GENERATE_SECRET$/=$secret/" "$template" > "$target")
-        echo "Created $target"
-    fi
-done
-docker compose --profile dns config --quiet
+
+template=.env.example
+target=${template%.example}
+
+if [ ! -e "$target" ]; then
+    (
+        set -C
+        while IFS= read -r line || [ -n "$line" ]; do
+            case "$line" in
+                *=GENERATE_SECRET)
+                    secret=$(openssl rand -hex 32)
+                    line="${line%=*}=$secret"
+                    ;;
+            esac
+            printf '%s\n' "$line"
+        done < "$template" > "$target"
+    )
+    echo "Created $target"
+fi
+
+docker compose config --quiet

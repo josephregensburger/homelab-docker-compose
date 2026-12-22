@@ -1,14 +1,14 @@
 # Home lab
 
-One Compose project runs four services by default. Pi-hole is optional.
+One Compose project runs five services by default, including Pi-hole.
 The examples assume a Linux server with SSH, Docker Engine, the Compose
 plugin, Git and OpenSSL. Replace user@server with your SSH destination.
 
 ## Deploy with Git
 
-Keep Compose definitions, setup scripts and .env.example templates in Git.
+Keep Compose definitions, setup scripts and the root `.env.example` template in Git.
 Commit and push changes from your development machine. Run setup and Docker
-commands only on the server. Credentials stay in ignored .env files there,
+commands only on the server. Credentials stay in the ignored root `.env` file there,
 and application data lives in Docker volumes outside the checkout.
 
 On the server, clone once using the repository URL from
@@ -21,7 +21,8 @@ cd ~/homelab
 sh setup.sh
 ```
 
-Review the generated settings before starting services.
+Review the generated settings before starting services. Use fresh volumes
+for this installation (see [Shared PostgreSQL setup](#shared-postgresql-setup)).
 
 ```sh
 docker compose pull
@@ -32,8 +33,8 @@ docker compose ps
 ### Apply subsequent changes on the server
 
 After pushing changes, run these commands in the server checkout.
-Compare changed templates with your local settings and merge new keys
-manually. Setup never replaces existing credentials.
+After pulling, compare `.env.example` with the server's root `.env` and
+merge new keys before running setup. Setup preserves an existing file.
 
 ```sh
 git pull --ff-only
@@ -43,13 +44,12 @@ docker compose up -d --wait
 docker compose ps
 ```
 
-If Pi-hole is enabled, add `--profile dns` after `docker compose` for
-pull and up. Git updates the project files. Compose pulls the images
+Git updates the project files. Compose pulls the images
 and recreates services whose configuration or image changed.
 
-Setup creates missing .env files, preserves existing ones and validates
-all five services. Review the root .env for image tags and DNS settings.
-Adjust TZ in homeassistant/.env and pihole/.env for your home.
+Setup creates the root `.env` if missing, generates separate secrets on
+creation and validates all five services. Review image tags, DNS settings
+and the shared `TZ` for Home Assistant and Pi-hole in that file.
 Run Compose commands on the server in ~/homelab. If a pull fails, check
 the tag and CPU architecture for that image before starting it.
 Use `docker compose logs --tail 100 SERVICE` to investigate startup issues.
@@ -70,22 +70,45 @@ ssh -N -o ExitOnForwardFailure=yes \\
 | Service | Address on your Mac | First use |
 | --- | --- | --- |
 | Home Assistant | http://localhost:8123 | Create the owner account. Bridge networking can limit automatic discovery. Add devices by IP if needed. |
-| Gitea | http://localhost:3000 | Complete setup with SQLite and create an administrator. Add your SSH public key for Git on port 2222. |
-| JupyterLab | http://localhost:8888/lab | Use the token in the server's jupyterlab/.env. Save work under /home/jovyan. |
-| PostgreSQL | 127.0.0.1 port 5432 | Use database homelab and the initial administrator credentials in postgres/.env. Create a limited role for notebooks. |
-| Pi-hole | http://localhost:8080/admin/ | Start the dns profile first. Use the password in pihole/.env. |
+| Gitea | http://localhost:3000 | Confirm PostgreSQL at `postgres:5432` and create an administrator. Add your SSH public key for Git on port 2222. |
+| JupyterLab | http://localhost:8888/lab | Use `JUPYTER_TOKEN` from the server's root `.env`. Save work under /home/jovyan. |
+| PostgreSQL | 127.0.0.1 port 5432 | Use database homelab and the initial administrator credentials in the root `.env`. Create a limited role for notebooks. |
+| Pi-hole | http://localhost:8080/admin/ | Use `FTLCONF_webserver_api_password` from the root `.env`. |
 
 JupyterLab can reach PostgreSQL at `postgres:5432` on their shared network.
-Gitea keeps its own SQLite database so experiments can run independently.
+Grant that role CONNECT on `homelab` and the schema privileges it needs.
+
 The tunnel makes localhost Git URLs work on your Mac. Other clients need
 their own tunnel or a separately configured LAN endpoint.
 
-## Test DNS before changing the router
+## Shared PostgreSQL setup
 
-On the server, start Pi-hole and check both transports with dig.
+Use fresh volumes for this setup. To keep an experimental stack intact,
+stop it to free the ports and use a new Compose project name (for example,
+`docker compose -p homelab-fresh up -d --wait`). Use the same project name
+for subsequent commands. Existing SQLite data is not migrated.
+
+On an empty PostgreSQL volume, `postgres/init/01-apps.sql` creates separate
+login roles and databases for Gitea and Home Assistant Recorder. Both apps
+wait for PostgreSQL. Keep database names and role names distinct within
+each group. Use URL-safe values for Home Assistant credentials, such as
+the generated hex passwords. Changing `.env` alone does not rotate passwords.
+
+The `ha-init` service copies the starter configuration into `ha_config`
+only when configuration.yaml is absent. Edit the volume copy after first
+startup. Back up this volume and `git_data` alongside PostgreSQL.
+
+After onboarding, check for both applications in the connection list.
 
 ```sh
-docker compose --profile dns up -d --wait
+docker compose exec postgres psql -U postgres -d homelab -c 'SELECT DISTINCT datname, usename FROM pg_stat_activity WHERE backend_type = $$client backend$$;'
+```
+
+## Test DNS before changing the router
+
+On the server, check both transports with dig.
+
+```sh
 dig @127.0.0.1 -p 5354 example.org
 dig +tcp @127.0.0.1 -p 5354 example.org
 ```
@@ -101,10 +124,9 @@ The admin page remains on the SSH tunnel.
 
 ## Maintain the stack
 
-- Run `docker compose --profile dns stop` to stop everything while keeping
-  containers and named volumes. Use the original startup command to resume,
-  adding `--profile dns` before `up` if using Pi-hole.
-- Before upgrades, back up the server's .env files privately. Run
+- Run `docker compose stop` to stop everything while keeping
+  containers and named volumes. Run `docker compose up -d --wait` to resume.
+- Before upgrades, back up the server's root `.env` file privately. Run
   `docker compose exec -T postgres pg_dumpall -U postgres > ~/homelab.sql`
   with restrictive file permissions. Stop services before taking filesystem
   snapshots of the named volumes. Keep copies off-host and test restores.
@@ -113,7 +135,7 @@ The admin page remains on the SSH tunnel.
   Review release notes, change tags, validate with `sh setup.sh`, then pull
   and start again. PostgreSQL stays on major version 17 pending a planned migration.
 - PostgreSQL reads initialization credentials only on an empty volume.
-  Rotate existing passwords inside PostgreSQL and update the matching file.
+  Rotate passwords inside PostgreSQL and update the corresponding keys in `.env`.
   Avoid `docker compose down -v` because it deletes project volumes.
 
 ## Image references
