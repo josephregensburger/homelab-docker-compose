@@ -59,9 +59,9 @@ services:
     image: pihole/pihole:${PIHOLE_TAG:-2026.12.0}
     env_file: pihole/.env
     ports:
-      - "127.0.0.1:8080:80"
-      - "${DNS_BIND_IP:-127.0.0.1}:${DNS_PORT:-5354}:53/tcp"
-      - "${DNS_BIND_IP:-127.0.0.1}:${DNS_PORT:-5354}:53/udp"
+      - "${DNS_ADMIN_BIND_IP:-127.0.0.1}:8080:80"
+      - "${DNS_BIND_IP:-127.0.0.1}:${DNS_PORT:-53}:53/tcp"
+      - "${DNS_BIND_IP:-127.0.0.1}:${DNS_PORT:-53}:53/udp"
     volumes:
       - dns_config:/etc/pihole
     networks: [dns]
