@@ -83,6 +83,23 @@ their own tunnel or a separately configured LAN endpoint.
 
 ## Shared PostgreSQL setup
 
+### LAN access
+
+Compose mounts `postgres/pg_hba.conf` for both new and existing volumes.
+TCP connections from `192.168.0.0/16` and directly connected container
+subnets require SCRAM passwords. Database permissions still apply.
+
+The default `POSTGRES_IP=127.0.0.1` keeps the published port local.
+For LAN access, restrict the published port to trusted clients at the host
+firewall, then set `POSTGRES_IP` in `.env` to the server's LAN address
+and run `docker compose up -d --wait postgres`. Docker can forward traffic
+through a gateway, so PostgreSQL may see the gateway as the client.
+Use the LAN address instead of 127.0.0.1 in the PostgreSQL SSH forward
+above if you change the binding. SCRAM authenticates users but does not
+encrypt the session. Use the SSH tunnel for encrypted access.
+
+### First startup
+
 Use fresh volumes for this setup. To keep an experimental stack intact,
 stop it to free the ports and use a new Compose project name (for example,
 `docker compose -p homelab-fresh up -d --wait`). Use the same project name

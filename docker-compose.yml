@@ -64,6 +64,7 @@ services:
   postgres:
     <<: *defaults
     image: postgres:${PG_TAG:-17}
+    command: ["postgres", "-c", "hba_file=/etc/postgresql/pg_hba.conf"]
     ports:
       - "${POSTGRES_IP:-127.0.0.1}:${POSTGRES_PORT:-5432}:5432"
     environment:
@@ -78,6 +79,7 @@ services:
       - HA_DB_PASSWORD=${HA_DB_PASSWORD:?HA_DB_PASSWORD is required}
     volumes:
       - pg_data:/var/lib/postgresql/data
+      - ./postgres/pg_hba.conf:/etc/postgresql/pg_hba.conf:ro
       - ./postgres/init/01-apps.sql:/docker-entrypoint-initdb.d/01-apps.sql:ro
     networks: [lab, git, automation]
     healthcheck:
