@@ -5,6 +5,31 @@ x-defaults: &defaults
   logging:
     driver: local
 
+x-op-restart-policy: &restart_policy
+  restart: unless-stopped
+x-op-image: &image
+  image: openproject/openproject:${TAG:-18-slim}
+x-op-app: &app
+  <<: [*image, *restart_policy]
+  environment:
+    OPENPROJECT_HTTPS: ${OPENPROJECT_HTTPS}
+    OPENPROJECT_HOST__NAME: "localhost:${OPENPROJECT_PORT:-8080}"
+    OPENPROJECT_ADDITIONAL__HOST__NAMES: "web"
+    OPENPROJECT_HSTS: "true"
+    OPENPROJECT_RAILS__CACHE__STORE: "memcache"
+    OPENPROJECT_CACHE__MEMCACHE__SERVER: "cache:11211"
+    OPENPROJECT_RAILS__RELATIVE__URL__ROOT: "${OPENPROJECT_RAILS__RELATIVE__URL__ROOT:-}"
+    OPENPROJECT_COLLABORATIVE__EDITING__HOCUSPOCUS__URL: "${COLLABORATIVE_SERVER_URL:-wss://localhost:${OPENPROJECT_PORT:-8080}/hocuspocus}"
+    OPENPROJECT_COLLABORATIVE__EDITING__HOCUSPOCUS__SECRET: "${OPENPROJECT_HOCUSPOCUS_KEY:?OPENPROJECT_HOCUSPOCUS_KEY is required}"
+    DATABASE_URL: "postgres://postgres:${OPENPROJECT_POSTGRES_PASSWORD:?OPENPROJECT_POSTGRES_PASSWORD is required}@db/${OPENPROJECT_POSTGRES_DB}?pool=20&encoding=unicode&reconnect=true"
+    RAILS_MIN_THREADS: ${RAILS_MIN_THREADS:-5}
+    RAILS_MAX_THREADS: ${RAILS_MAX_THREADS:-5}
+    # set to true to enable the email receiving feature. See ./docker/cron for more options
+    IMAP_ENABLED: "${IMAP_ENABLED:-false}"
+    SECRET_KEY_BASE: ${OPENPROJECT_SECRET_KEY}
+  volumes:
+    - "openproject_assets:/var/openproject/assets"
+
 services:
   ha-init:
     image: ghcr.io/home-assistant/home-assistant:${HA_TAG:-2026.12}
@@ -115,11 +140,137 @@ services:
       - FTLCONF_dns_listeningMode=${FTLCONF_dns_listeningMode:-ALL}
     networks: [dns]
 
+  openproject-db:
+    image: openproject/postgres:18
+    <<: *restart_policy
+    stop_grace_period: "3s"
+    volumes:
+      - "openproject_pgdata:/var/lib/postgresql"
+    environment:
+      POSTGRES_PASSWORD: ${OPENPROJECT_POSTGRES_PASSWORD}
+      POSTGRES_DB: ${OPENPROJECT_POSTGRES_DB}
+    networks:
+      openproject_backend:
+        aliases:
+          - db
+  openproject-cache:
+    image: memcached
+    <<: *restart_policy
+    networks:
+      openproject_backend:
+        aliases:
+          - cache
+
+  openproject-proxy:
+    build:
+      context: ./proxy
+      args:
+        APP_HOST: web
+        TAG: 17-slim
+    image: openproject/proxy
+    <<: *restart_policy
+    environment:
+      OPENPROJECT_RAILS__RELATIVE__URL__ROOT: "${OPENPROJECT_RAILS__RELATIVE__URL__ROOT:-}"
+    ports:
+      - "${OPENPROJECT_PROXY_BIND_IP:-127.0.0.1}:${OPENPROJECT_PORT:-8080}:80"
+    depends_on:
+      - openproject-web
+    networks:
+      openproject_frontend:
+        aliases:
+          - proxy
+
+  openproject-web:
+    <<: *app
+    command: "./docker/prod/web"
+    hostname: "localhost:8080"
+    networks:
+      openproject_frontend:
+        aliases:
+          - web
+      openproject_backend:
+        aliases:
+          - web
+    depends_on:
+      - openproject-db
+      - openproject-cache
+      - openproject-seeder
+    labels:
+      - autoheal=true
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8080/health_checks/default"]
+      interval: 10s
+      timeout: 3s
+      retries: 3
+      start_period: 30s
+  
+  openproject-autoheal:
+    image: willfarrell/autoheal:1.2.0
+    volumes:
+      - "/var/run/docker.sock:/var/run/docker.sock"
+    environment:
+      AUTOHEAL_CONTAINER_LABEL: autoheal
+      AUTOHEAL_START_PERIOD: 600
+      AUTOHEAL_INTERVAL: ${OPENPROJECT_AUTOHEAL_INTERVAL:-30}
+
+  openproject-worker:
+    <<: *app
+    command: "./docker/prod/worker"
+    networks:
+      openproject_backend:
+        aliases:
+          - worker
+    depends_on:
+      - openproject-db
+      - openproject-cache
+      - openproject-seeder
+
+  openproject-cron:
+    <<: *app
+    command: "./docker/prod/cron"
+    networks:
+      openproject_backend:
+        aliases:
+          - cron
+    depends_on:
+      - openproject-db
+      - openproject-cache
+      - openproject-seeder
+
+  openproject-seeder:
+    <<: *app
+    command: "./docker/prod/seeder"
+    restart: on-failure
+    networks:
+      openproject_backend:
+        aliases:
+          - seeder
+
+  hocuspocus:
+    image: openproject/hocuspocus:18.0.3
+    environment:
+      SECRET: "${OPENPROJECT_HOCUSPOCUS_KEY:?OPENPROJECT_HOCUSPOCUS_KEY is required}"
+      OPENPROJECT_URL: "http://web:8080"
+      OPENPROJECT_HTTPS: ${OPENPROJECT_HTTPS:-false}
+    networks:
+      openproject_backend:
+        aliases: 
+          - hocuspocus
+      openproject_frontend:
+        aliases:
+          - hocuspocus
+    <<: *restart_policy
+
+
+
+
 networks:
   automation:
   git:
   lab:
   dns:
+  openproject_frontend:
+  openproject_backend:
 
 volumes:
   ha_config:
@@ -127,3 +278,5 @@ volumes:
   pg_data:
   notebooks:
   dns_config:
+  openproject_pgdata:
+  openproject_assets:

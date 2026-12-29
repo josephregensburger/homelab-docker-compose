@@ -1,6 +1,7 @@
 # Home lab
 
-One Compose project runs five services by default, including Pi-hole.
+One Compose project runs Home Assistant, Gitea, JupyterLab, Pi-hole,
+OpenProject and a shared PostgreSQL server.
 The examples assume a Linux server with SSH, Docker Engine, the Compose
 plugin, Git and OpenSSL. Replace user@server with your SSH destination.
 
@@ -48,7 +49,7 @@ Git updates the project files. Compose pulls the images
 and recreates services whose configuration or image changed.
 
 Setup creates the root `.env` if missing, generates separate secrets on
-creation and validates all five services. Review image tags, DNS settings
+creation and validates the Compose configuration. Review image tags, DNS settings
 and the shared `TZ` for Home Assistant and Pi-hole in that file.
 Run Compose commands on the server in ~/homelab. If a pull fails, check
 the tag and CPU architecture for that image before starting it.
@@ -61,10 +62,11 @@ Keep this SSH session open while using the services. Omit forwards you
 don't need, especially if another local application uses that port.
 
 ```sh
-ssh -N -o ExitOnForwardFailure=yes \\
-  -L 8123:127.0.0.1:8123 -L 3000:127.0.0.1:3000 \\
-  -L 2222:127.0.0.1:2222 -L 8888:127.0.0.1:8888 \\
-  -L 5432:127.0.0.1:5432 -L 8080:127.0.0.1:8080 user@server
+ssh -N -o ExitOnForwardFailure=yes \
+  -L 8123:127.0.0.1:8123 -L 3000:127.0.0.1:3000 \
+  -L 2222:127.0.0.1:2222 -L 8888:127.0.0.1:8888 \
+  -L 5432:127.0.0.1:5432 -L 8080:127.0.0.1:8080 \
+  -L 8881:127.0.0.1:8881 user@server
 ```
 
 | Service | Address on your Mac | First use |
@@ -74,12 +76,36 @@ ssh -N -o ExitOnForwardFailure=yes \\
 | JupyterLab | http://localhost:8888/lab | Use `JUPYTER_TOKEN` from the server's root `.env`. Save work under /home/jovyan. |
 | PostgreSQL | 127.0.0.1 port 5432 | Use database homelab and the initial administrator credentials in the root `.env`. Create a limited role for notebooks. |
 | Pi-hole | http://localhost:8080/admin/ | Use `FTLCONF_webserver_api_password` from the root `.env`. |
+| OpenProject | http://localhost:8881 | Wait for the database seeder to finish before signing in. |
 
 JupyterLab can reach PostgreSQL at `postgres:5432` on their shared network.
 Grant that role CONNECT on `homelab` and the schema privileges it needs.
 
 The tunnel makes localhost Git URLs work on your Mac. Other clients need
 their own tunnel or a separately configured LAN endpoint.
+
+## OpenProject
+
+The proxy listens on `127.0.0.1:8881` with the settings in `.env.example`.
+If you change `OPENPROJECT_PORT`, use the same port on both sides of the
+SSH forward and in your browser. Pi-hole uses port 8080.
+
+When adding OpenProject to an existing installation, copy the OpenProject
+settings from `.env.example` into `.env`. For each missing secret
+(`OPENPROJECT_SECRET_KEY`, `OPENPROJECT_POSTGRES_PASSWORD` and
+`OPENPROJECT_HOCUSPOCUS_KEY`), run `openssl rand -hex 32` separately and
+use the output in place of `GENERATE_SECRET`. Keep existing values.
+OpenProject and Hocuspocus share the same `OPENPROJECT_HOCUSPOCUS_KEY`.
+
+OpenProject uses its own PostgreSQL 18 instance (`openproject-db`).
+The shared server backup excludes this database. Back up
+`openproject_pgdata` and `openproject_assets` together while the stack
+is stopped. Changing `OPENPROJECT_POSTGRES_PASSWORD` in `.env` alone
+does not update the password in an existing database.
+
+To check first startup, run `docker compose ps -a openproject-seeder`.
+An exit code of 0 means seeding succeeded. If it keeps restarting, run
+`docker compose logs --tail 100 openproject-seeder openproject-db`.
 
 ## Shared PostgreSQL setup
 
@@ -150,7 +176,7 @@ The admin page remains on the SSH tunnel.
 - Record working image digests with `docker compose images` and
   `docker image inspect`. Pin Jupyter to a tested tag after the first pull.
   Review release notes, change tags, validate with `sh setup.sh`, then pull
-  and start again. PostgreSQL stays on major version 17 pending a planned migration.
+  and start again. The shared PostgreSQL server stays on major version 17 pending a planned migration.
 - PostgreSQL reads initialization credentials only on an empty volume.
   Rotate passwords inside PostgreSQL and update the corresponding keys in `.env`.
   Avoid `docker compose down -v` because it deletes project volumes.
