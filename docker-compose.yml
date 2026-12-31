@@ -33,7 +33,7 @@ services:
     ports:
       - "${HOMEASSISTANT_IP:-127.0.0.1}:${HOMEASSISTANT_PORT:-8123}:8123"
     volumes:
-      - ha_config:/config
+      - ./data/homeassistant:/config
     environment:
       - TZ=${TZ:-America/New_York}
       - HA_DB_URL=postgresql://${HA_DB_USER:-homeassistant}:${HA_DB_PASSWORD:?HA_DB_PASSWORD is required}@postgres:5432/${HA_DB_NAME:-homeassistant}
@@ -49,7 +49,7 @@ services:
       - "${GITEA_IP:-127.0.0.1}:${GITEA_PORT:-3000}:3000"
       - "${GITEA_IP:-127.0.0.1}:${GITEA_SSH_PORT:-2222}:22"
     volumes:
-      - git_data:/data
+      - ./data/gitea:/data
     environment:
       - GITEA__database__DB_TYPE=postgres
       - GITEA__database__HOST=postgres:5432
@@ -78,7 +78,7 @@ services:
       - HA_DB_USER=${HA_DB_USER:-homeassistant}
       - HA_DB_PASSWORD=${HA_DB_PASSWORD:?HA_DB_PASSWORD is required}
     volumes:
-      - pg_data:/var/lib/postgresql/data
+      - ./data/postgres:/var/lib/postgresql/data
       - ./postgres/pg_hba.conf:/etc/postgresql/pg_hba.conf:ro
       - ./postgres/init/01-apps.sql:/docker-entrypoint-initdb.d/01-apps.sql:ro
     networks: [lab, git, automation]
@@ -108,7 +108,7 @@ services:
       - "${DNS_BIND_IP:-127.0.0.1}:${DNS_PORT:-5354}:53/tcp"
       - "${DNS_BIND_IP:-127.0.0.1}:${DNS_PORT:-5354}:53/udp"
     volumes:
-      - dns_config:/etc/pihole
+      - ./data/pihole:/etc/pihole
     environment:
       - TZ=${TZ:-America/New_York}
       - FTLCONF_webserver_api_password=${FTLCONF_webserver_api_password:?Pi-hole password is required}
@@ -123,18 +123,19 @@ services:
     environment:
       EULA: "TRUE"
     volumes:
-      - minecraft:/data
+      - ./mc/data:/data
     stdin_open: true
     tty: true
     restart: unless-stopped
     networks: [lab]
+
   
   ollama-engine-cpu:
     image: ollama/ollama:${OLLAMA_TAG:-latest}
     ports:
       - ${OLLAMA_IP}:${OLLAMA_PORT}:11434
     volumes:
-      -  llm_models:/root/.ollama
+      - ./data/ollama-engine:/root/.ollama
     networks: 
       lab:
         aliases:
@@ -147,7 +148,7 @@ services:
     ports:
       - ${OLLAMA_IP}:${OLLAMA_PORT}:11434
     volumes:
-      -  llm_models:/root/.ollama
+      - ./data/ollama-engine:/root/.ollama
     networks: 
       lab:
         aliases:
@@ -188,9 +189,13 @@ services:
       # Disables SSL verification for RAG web search/scraping
       - ENABLE_WEB_LOADER_SSL_VERIFICATION=False      
     volumes:
-      - open_webui_data:/app/backend/data
+      - ./data/open-webui:/app/backend/data
     profiles:
       - cpu
+    networks:
+      lab:
+        aliases:
+          - open-webui
 
   open-webui-gpu:
     image: ghcr.io/open-webui/open-webui:main
@@ -213,9 +218,13 @@ services:
       # Disables SSL verification for RAG web search/scraping
       - ENABLE_WEB_LOADER_SSL_VERIFICATION=False      
     volumes:
-      - open_webui_data:/app/backend/data
+      - ./data/open-webui:/app/backend/data
     profiles:
       - gpu
+    networks:
+      lab:
+        aliases: 
+          - open-webui
 
 networks:
   automation:

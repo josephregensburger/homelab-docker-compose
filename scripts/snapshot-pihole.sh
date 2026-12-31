@@ -65,7 +65,7 @@ STAGE=$(mktemp -d)
 echo "Capturing deployment metadata..."
 
 cp docker-compose.yml "$STAGE/"
-cp .env.example "$STAGE/"
+cp .env.example "$STAGE/env.example"
 
 git rev-parse HEAD > "$STAGE/git-commit.txt"
 git status --short > "$STAGE/git-status.txt"
