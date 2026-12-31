@@ -26,7 +26,8 @@ for this installation (see [Shared PostgreSQL setup](#shared-postgresql-setup)).
 
 ```sh
 docker compose pull
-docker compose up -d --wait
+docker compose --profile cpu up -d --wait # starts cpu locked ollama
+docker compose --profile gpu up -d --wait # starts gpu locked ollama
 docker compose ps
 ```
 
