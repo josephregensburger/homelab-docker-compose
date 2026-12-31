@@ -115,6 +115,108 @@ services:
       - FTLCONF_dns_listeningMode=${FTLCONF_dns_listeningMode:-ALL}
     networks: [dns]
 
+  mc:
+    image: itzg/minecraft-server:latest
+    container_name: mc
+    ports:
+      - "${MC_IP:-127.0.0.1}:${MC_PORT:-25565}:25565"
+    environment:
+      EULA: "TRUE"
+    volumes:
+      - minecraft:/data
+    stdin_open: true
+    tty: true
+    restart: unless-stopped
+    networks: [lab]
+  
+  ollama-engine-cpu:
+    image: ollama/ollama:${OLLAMA_TAG:-latest}
+    ports:
+      - ${OLLAMA_IP}:${OLLAMA_PORT}:11434
+    volumes:
+      -  llm_models:/root/.ollama
+    networks: 
+      lab:
+        aliases:
+          - ollama
+    profiles:
+      - 'cpu'
+    
+  ollama-engine-gpu:
+    image: ollama/ollama:${OLLAMA_TAG:-latest}
+    ports:
+      - ${OLLAMA_IP}:${OLLAMA_PORT}:11434
+    volumes:
+      -  llm_models:/root/.ollama
+    networks: 
+      lab:
+        aliases:
+          - ollama
+    devices: 
+      - /dev/kfd:/dev/kfd
+      - /dev/dri:/dev/dri
+    profiles:
+      - 'gpu'
+    environment:
+      # Disables SSL verification for async API calls (Ollama, OpenAI-compatible endpoints, audio)
+      - AIOHTTP_CLIENT_SESSION_SSL=False
+      # Disables SSL verification for synchronous requests (Tika, external rerankers)
+      - REQUESTS_VERIFY=False
+      # Disables SSL verification for external tool servers
+      - AIOHTTP_CLIENT_SESSION_TOOL_SERVER_SSL=False
+      # Disables SSL verification for RAG web search/scraping
+      - ENABLE_WEB_LOADER_SSL_VERIFICATION=False      
+
+  open-webui-cpu:
+    image: ghcr.io/open-webui/open-webui:main
+    container_name: open-webui
+    restart: unless-stopped
+    depends_on:
+      - ollama-engine-cpu
+    ports:
+      - "${OLLAMA_UI_HOST:-127.0.0.1}:${OLLAMA_UI_PORT:-3040}:8080"
+    environment:
+      - OLLAMA_BASE_URL=http://ollama:11434
+      # Set WEBUI_AUTH=false to bypass the local login screen on a trusted network
+      - WEBUI_AUTH=true
+      # Disables SSL verification for async API calls (Ollama, OpenAI-compatible endpoints, audio)
+      - AIOHTTP_CLIENT_SESSION_SSL=False
+      # Disables SSL verification for synchronous requests (Tika, external rerankers)
+      - REQUESTS_VERIFY=False
+      # Disables SSL verification for external tool servers
+      - AIOHTTP_CLIENT_SESSION_TOOL_SERVER_SSL=False
+      # Disables SSL verification for RAG web search/scraping
+      - ENABLE_WEB_LOADER_SSL_VERIFICATION=False      
+    volumes:
+      - open_webui_data:/app/backend/data
+    profiles:
+      - cpu
+
+  open-webui-gpu:
+    image: ghcr.io/open-webui/open-webui:main
+    container_name: open-webui
+    restart: unless-stopped
+    depends_on:
+      - ollama-engine-gpu
+    ports:
+      - "${OLLAMA_UI_HOST:-127.0.0.1}:${OLLAMA_UI_PORT:-3040}:8080"
+    environment:
+      - OLLAMA_BASE_URL=http://ollama:11434
+      # Set WEBUI_AUTH=false to bypass the local login screen on a trusted network
+      - WEBUI_AUTH=true
+      # Disables SSL verification for async API calls (Ollama, OpenAI-compatible endpoints, audio)
+      - AIOHTTP_CLIENT_SESSION_SSL=False
+      # Disables SSL verification for synchronous requests (Tika, external rerankers)
+      - REQUESTS_VERIFY=False
+      # Disables SSL verification for external tool servers
+      - AIOHTTP_CLIENT_SESSION_TOOL_SERVER_SSL=False
+      # Disables SSL verification for RAG web search/scraping
+      - ENABLE_WEB_LOADER_SSL_VERIFICATION=False      
+    volumes:
+      - open_webui_data:/app/backend/data
+    profiles:
+      - gpu
+
 networks:
   automation:
   git:
@@ -127,3 +229,6 @@ volumes:
   pg_data:
   notebooks:
   dns_config:
+  minecraft:
+  llm_models:
+  open_webui_data:
