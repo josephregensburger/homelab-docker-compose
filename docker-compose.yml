@@ -113,6 +113,8 @@ services:
       - TZ=${TZ:-America/New_York}
       - FTLCONF_webserver_api_password=${FTLCONF_webserver_api_password:?Pi-hole password is required}
       - FTLCONF_dns_listeningMode=${FTLCONF_dns_listeningMode:-ALL}
+      - FLTCONF_misc_dnsmasq_lines=${FLTCONF_misc_dnsmasq_line:-[]}
+      - FTLCONF_dns_upstreams=${FTLCONF_dns_upstreams:-8.8.8.8;8.8.4.4}
     networks: [dns]
 
   mc:
