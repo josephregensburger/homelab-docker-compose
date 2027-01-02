@@ -1,6 +1,7 @@
 # Home lab
 
-One Compose project runs five services by default, including Pi-hole.
+One Compose project runs seven long-running services by default.
+The `cpu` and `gpu` profiles each add Ollama and Open WebUI.
 The examples assume a Linux server with SSH, Docker Engine, the Compose
 plugin, Git and OpenSSL. Replace user@server with your SSH destination.
 
@@ -26,8 +27,7 @@ for this installation (see [Shared PostgreSQL setup](#shared-postgresql-setup)).
 
 ```sh
 docker compose pull
-docker compose --profile cpu up -d --wait # starts cpu locked ollama
-docker compose --profile gpu up -d --wait # starts gpu locked ollama
+docker compose up -d --wait
 docker compose ps
 ```
 
@@ -49,35 +49,65 @@ Git updates the project files. Compose pulls the images
 and recreates services whose configuration or image changed.
 
 Setup creates the root `.env` if missing, generates separate secrets on
-creation and validates all five services. Review image tags, DNS settings
+creation and validates the Compose configuration. Review image tags, DNS settings
 and the shared `TZ` for Home Assistant and Pi-hole in that file.
 Run Compose commands on the server in ~/homelab. If a pull fails, check
 the tag and CPU architecture for that image before starting it.
 Use `docker compose logs --tail 100 SERVICE` to investigate startup issues.
 Logs and full Compose configuration can contain credentials.
 
-## Connect from your Mac
+## Service access points
 
-Keep this SSH session open while using the services. Omit forwards you
-don't need, especially if another local application uses that port.
+On first run, `setup.sh` copies the addresses and ports from `.env.example`
+into `.env`. All services bind to the server's loopback address by default.
+Use the addresses below on the server or through the [Mac SSH tunnel](#connect-from-your-mac).
+If you changed the bindings, check `docker compose ps` on the server for
+the published addresses and adjust the tunnel destinations accordingly.
 
-```sh
-ssh -N -o ExitOnForwardFailure=yes \\
-  -L 8123:127.0.0.1:8123 -L 3000:127.0.0.1:3000 \\
-  -L 2222:127.0.0.1:2222 -L 8888:127.0.0.1:8888 \\
-  -L 5432:127.0.0.1:5432 -L 8080:127.0.0.1:8080 user@server
-```
-
-| Service | Address on your Mac | First use |
+| Service | Default address | First use |
 | --- | --- | --- |
 | Home Assistant | http://localhost:8123 | Create the owner account. Bridge networking can limit automatic discovery. Add devices by IP if needed. |
-| Gitea | http://localhost:3000 | Confirm PostgreSQL at `postgres:5432` and create an administrator. Add your SSH public key for Git on port 2222. |
+| Gitea | http://localhost:3000 | Confirm PostgreSQL at `postgres:5432` and create an administrator. |
+| Gitea SSH | `ssh://git@localhost:2222/OWNER/REPO.git` | Add your SSH public key in Gitea and substitute the repository owner and name. |
 | JupyterLab | http://localhost:8888/lab | Use `JUPYTER_TOKEN` from the server's root `.env`. Save work under /home/jovyan. |
-| PostgreSQL | 127.0.0.1 port 5432 | Use database homelab and the initial administrator credentials in the root `.env`. Create a limited role for notebooks. |
-| Pi-hole | http://localhost:8080/admin/ | Use `FTLCONF_webserver_api_password` from the root `.env`. |
+| PostgreSQL | `127.0.0.1:5432` | Use database homelab and the initial administrator credentials in the root `.env`. Create a limited role for notebooks. |
+| Pi-hole admin | http://localhost:8080/admin/ | Use `FTLCONF_webserver_api_password` from the root `.env`. |
+| Pi-hole DNS | `127.0.0.1:53` (TCP and UDP) | [Test on the server](#test-dns-before-changing-the-router). The SSH command below omits DNS. |
+| Minecraft | `localhost:25565` | Enter this address in the Java Edition multiplayer client. |
+| Kokoro TTS | [Web player](http://localhost:8880/web) · [API docs](http://localhost:8880/docs) | Use `http://localhost:8880/v1` as the OpenAI-compatible API base URL. |
+
+### Optional AI services
+
+Choose one profile on the server. Both use the same host ports.
+
+```sh
+docker compose --profile cpu up -d --wait
+# For GPU acceleration, use this command instead
+docker compose --profile gpu up -d --wait
+```
+
+| Service | Default address | First use |
+| --- | --- | --- |
+| Open WebUI | http://localhost:3040 | Create an account in the browser. |
+| Ollama API | http://localhost:11434 | Run `curl http://localhost:11434/api/tags` to list installed models. |
+
+### Connect from your Mac
+
+Keep this SSH session open while using the services. Omit forwards you
+don't need, including the last two if neither AI profile is running.
+
+```sh
+ssh -N -o ExitOnForwardFailure=yes \
+  -L 8123:127.0.0.1:8123 -L 3000:127.0.0.1:3000 \
+  -L 2222:127.0.0.1:2222 -L 8888:127.0.0.1:8888 \
+  -L 5432:127.0.0.1:5432 -L 8080:127.0.0.1:8080 \
+  -L 25565:127.0.0.1:25565 -L 8880:127.0.0.1:8880 \
+  -L 3040:127.0.0.1:3040 -L 11434:127.0.0.1:11434 \
+  user@server
+```
 
 JupyterLab can reach PostgreSQL at `postgres:5432` on their shared network.
-Grant that role CONNECT on `homelab` and the schema privileges it needs.
+Grant the notebook role CONNECT on `homelab` and the schema privileges it needs.
 
 The tunnel makes localhost Git URLs work on your Mac. Other clients need
 their own tunnel or a separately configured LAN endpoint.
@@ -127,8 +157,8 @@ docker compose exec postgres psql -U postgres -d homelab -c 'SELECT DISTINCT dat
 On the server, check both transports with dig.
 
 ```sh
-dig @127.0.0.1 -p 5354 example.org
-dig +tcp @127.0.0.1 -p 5354 example.org
+dig @127.0.0.1 -p 53 example.org
+dig +tcp @127.0.0.1 -p 53 example.org
 ```
 
 Confirm both queries return answers and appear in Pi-hole's query log.
