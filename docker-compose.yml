@@ -228,6 +228,26 @@ services:
         aliases: 
           - open-webui
 
+
+  kokoro-tts:
+    image: ghcr.io/remsky/kokoro-fastapi-cpu:${KOKORO_VERSION:-latest}
+    build:
+      context: ./kokoro/
+      dockerfile: docker/cpu/Dockerfile.optimized
+    volumes:
+      - ./data/kokoro:/app/web
+    environment:
+      - API_LOG_LEVEL=WARNING
+      - DEFAULT_VOICE=${KOKORO_DEFAULT_VOICE:-bf_emma}
+      - ENABLE_WEB_PLAYER=true
+    ports:
+      - ${KOKORO_UI_HOST:-127.0.0.1}:${KOKORO_PORT:-8880}:8880
+    networks:
+      lab:
+        aliases:
+          - tts
+
+
 networks:
   automation:
   git:
@@ -236,10 +256,4 @@ networks:
 
 volumes:
   ha_config:
-  git_data:
-  pg_data:
   notebooks:
-  dns_config:
-  minecraft:
-  llm_models:
-  open_webui_data:
